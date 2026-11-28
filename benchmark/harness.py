@@ -83,9 +83,21 @@ def run(
             # Agent‑J extends Agent‑G with JVM diagnostic tools
             from benchmark.agent_j import AgentJTools
             agent = AgentGAdapter(tools=AgentJTools())
+        elif agent_name == "agent-j-remediate":
+            from benchmark.remediation import AgentJRemediationTools
+            agent = AgentGAdapter(tools=AgentJRemediationTools())
+        elif agent_name == "agent-j-mcp":
+            from benchmark.mcp import MCPStdioClient, MCPToolAdapter
+            with MCPStdioClient() as mcp_client:
+                mcp_adapter = agent_g or AgentGAdapter(tools=MCPToolAdapter(mcp_client))
+                diagnosis, raw = mcp_adapter.run(scenario)
+                agent = mcp_adapter
         else:
-            raise ValueError(f"Unknown agent {agent_name!r}; available agents: dummy, control, agent-g, agent-j")
-        diagnosis, raw = agent.run(scenario)
+            raise ValueError(
+                f"Unknown agent {agent_name!r}; available agents: dummy, control, agent-g, agent-j, agent-j-remediate, agent-j-mcp"
+            )
+        if agent_name != "agent-j-mcp":
+            diagnosis, raw = agent.run(scenario)
         result.diagnosis = diagnosis
         result.raw_agent_output = raw
         if isinstance(agent, AgentGAdapter) and agent.last_run:

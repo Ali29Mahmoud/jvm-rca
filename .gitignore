@@ -65,3 +65,11 @@ benchmark/__pycache__/harness.cpython-312.pyc
 __pycache__/
 *.pyc
 results/*
+benchmark/__pycache__/harness.cpython-312.pyc
+docs/day15.md
+docs/day16.md
+docs/testing_day15.md
+docs/testing_day16.md
+k6/load-test.js
+benchmark/__pycache__/harness.cpython-312.pyc
+k6/load-test.js

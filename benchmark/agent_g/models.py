@@ -12,16 +12,7 @@ class StrictModel(BaseModel):
 
 class ToolCall(StrictModel):
     model_config = ConfigDict(extra="allow")
-    tool: Literal[
-        "promql",
-        "logql",
-        "trace_search",
-        "kubectl",
-        "thread_dump",
-        "heap_histogram",
-        "gc_log",
-        "hikari_summary",
-    ]
+    tool: str = Field(min_length=1, max_length=128)
     arguments: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="before")
