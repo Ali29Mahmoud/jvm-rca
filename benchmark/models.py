@@ -32,7 +32,7 @@ class Scenario(StrictModel):
     target: dict[str, Any] = Field(default_factory=dict)
     agent_input: dict[str, Any] = Field(default_factory=dict)
     cleanup: dict[str, Any] = Field(default_factory=dict)
-    budgets: dict[str, int] = Field(default_factory=dict)
+    budgets: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_yaml(cls, path: Path) -> "Scenario":
@@ -69,5 +69,6 @@ class RunResult(StrictModel):
     diagnosis: Diagnosis | None = None
     score: Any | None = None
     budgets_used: dict[str, int] = Field(default_factory=dict)
+    cost: dict[str, Any] = Field(default_factory=dict)
     raw_agent_output: str | None = None
     errors: list[str] = Field(default_factory=list)

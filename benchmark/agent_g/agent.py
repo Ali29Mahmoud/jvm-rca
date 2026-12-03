@@ -17,6 +17,8 @@ class AgentGRun:
     trace: list[dict[str, Any]]
     steps_used: int
     invalid_diagnoses: int
+    usage: dict[str, int] | None = None
+    cost_usd: float = 0.0
 
 
 class AgentG:
@@ -39,6 +41,8 @@ class AgentG:
         evidence: list[ToolResult] = []
         trace: list[dict[str, Any]] = [{"phase": "observe", "incident": incident}]
         invalid_diagnoses = 0
+        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        cost_usd = 0.0
         required_phase = "hypothesize"
         for step in range(1, self.max_steps + 1):
             state = {
@@ -50,6 +54,11 @@ class AgentG:
                 "required_phase": required_phase,
             }
             decision = self.policy.decide(state)
+            if hasattr(self.policy, "last_usage"):
+                for key, value in getattr(self.policy, "last_usage", {}).items():
+                    if key in usage:
+                        usage[key] += int(value)
+            cost_usd += float(getattr(self.policy, "last_cost_usd", 0.0))
             entry: dict[str, Any] = {"step": step, "phase": decision.phase, "hypothesis": decision.hypothesis}
             if decision.phase != required_phase:
                 entry["phase_error"] = f"expected {required_phase}, got {decision.phase}"
@@ -78,7 +87,7 @@ class AgentG:
                         raise ValueError("diagnosis evidence must cite one or more collected E<n> IDs")
                     entry["diagnosis"] = diagnosis.model_dump()
                     trace.append(entry)
-                    return AgentGRun(diagnosis, trace, step, invalid_diagnoses)
+                    return AgentGRun(diagnosis, trace, step, invalid_diagnoses, usage, cost_usd)
                 except (ValidationError, ValueError, TypeError) as exc:
                     invalid_diagnoses += 1
                     entry["invalid_diagnosis"] = str(exc)

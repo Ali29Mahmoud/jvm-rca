@@ -41,6 +41,8 @@ class ControlAgent:
 
     def __init__(self, request_fn=None):
         self.request_fn = request_fn or _post_chat_completion
+        self.last_usage: dict[str, int] = {}
+        self.last_cost_usd = 0.0
 
     @staticmethod
     def build_prompt(scenario: Scenario) -> str:
@@ -122,6 +124,21 @@ Do not include markdown fences or fields outside the schema."""
                 {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                 payload,
                 60,
+            )
+            usage = response.get("usage", {}) if isinstance(response, dict) else {}
+            input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+            output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+            total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+            self.last_usage = {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": total_tokens,
+            }
+            input_rate = float(os.getenv("BENCH_COST_PER_MILLION_INPUT_TOKENS", "0"))
+            output_rate = float(os.getenv("BENCH_COST_PER_MILLION_OUTPUT_TOKENS", "0"))
+            self.last_cost_usd = (
+                input_tokens * input_rate / 1_000_000
+                + output_tokens * output_rate / 1_000_000
             )
             content = response["choices"][0]["message"]["content"]
             if isinstance(content, dict):

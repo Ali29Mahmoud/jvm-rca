@@ -40,6 +40,8 @@ class OpenAICompatiblePolicy:
         self.tool_specs = tool_specs
         self.request_fn = request_fn
         self.agent_name = agent_name
+        self.last_usage: dict[str, int] = {}
+        self.last_cost_usd = 0.0
         gemini_key = os.getenv("GEMINI_API_KEY")
         if not gemini_key and not os.getenv("BENCH_LLM_API_KEY") and not os.getenv("OPENAI_API_KEY"):
             # Automatically fetch from cluster secret if available
@@ -85,6 +87,23 @@ class OpenAICompatiblePolicy:
 
         if not self.api_key and not self.fallback_api_key:
             raise RuntimeError("Set BENCH_LLM_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY to run Agent-G")
+
+    def _record_usage(self, response: Any) -> None:
+        usage = response.get("usage", {}) if isinstance(response, dict) else {}
+        input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+        total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+        self.last_usage = {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+        }
+        input_rate = float(os.getenv("BENCH_COST_PER_MILLION_INPUT_TOKENS", "0"))
+        output_rate = float(os.getenv("BENCH_COST_PER_MILLION_OUTPUT_TOKENS", "0"))
+        self.last_cost_usd = (
+            input_tokens * input_rate / 1_000_000
+            + output_tokens * output_rate / 1_000_000
+        )
 
     @staticmethod
     def _post(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
@@ -163,6 +182,7 @@ class OpenAICompatiblePolicy:
                     payload,
                     timeout,
                 )
+                self._record_usage(response)
             except Exception:
                 if self.fallback_api_key and self.fallback_base_url and self.base_url != self.fallback_base_url:
                     fallback_payload = dict(payload)
@@ -174,6 +194,7 @@ class OpenAICompatiblePolicy:
                         fallback_payload,
                         timeout,
                     )
+                    self._record_usage(response)
                 else:
                     raise
             try:
@@ -215,6 +236,19 @@ class OpenAICompatiblePolicy:
                 ]
             )
             content = ai_message.content
+            usage_metadata = getattr(ai_message, "usage_metadata", None) or {}
+            if isinstance(usage_metadata, dict):
+                self.last_usage = {
+                    "input_tokens": int(usage_metadata.get("input_tokens") or 0),
+                    "output_tokens": int(usage_metadata.get("output_tokens") or 0),
+                    "total_tokens": int(usage_metadata.get("total_tokens") or 0),
+                }
+                input_rate = float(os.getenv("BENCH_COST_PER_MILLION_INPUT_TOKENS", "0"))
+                output_rate = float(os.getenv("BENCH_COST_PER_MILLION_OUTPUT_TOKENS", "0"))
+                self.last_cost_usd = (
+                    self.last_usage["input_tokens"] * input_rate / 1_000_000
+                    + self.last_usage["output_tokens"] * output_rate / 1_000_000
+                )
             choice = {"finish_reason": ai_message.response_metadata.get("finish_reason", "unknown")}
             message = {"refusal": ai_message.additional_kwargs.get("refusal")}
         if isinstance(content, list):

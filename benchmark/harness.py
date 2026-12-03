@@ -6,8 +6,10 @@ Refactored modular orchestrator delegating to specialized benchmark submodules.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,8 @@ from benchmark.adapters import (
     ControlAgent,
     ControlAgentError,
     DummyAgent,
+    HolmesGPTAdapter,
+    OpenSREAdapter,
     _post_chat_completion,
 )
 from benchmark.cluster import (
@@ -59,6 +63,7 @@ def run(
     scenario = Scenario.from_yaml(find_scenario(scenario_id))
     run_id = str(uuid.uuid4())
     started_at = datetime.now(timezone.utc)
+    wall_started = time.monotonic()
     result = RunResult(
         run_id=run_id,
         scenario_id=scenario.id,
@@ -92,9 +97,13 @@ def run(
                 mcp_adapter = agent_g or AgentGAdapter(tools=MCPToolAdapter(mcp_client))
                 diagnosis, raw = mcp_adapter.run(scenario)
                 agent = mcp_adapter
+        elif agent_name == "opensre":
+            agent = OpenSREAdapter()
+        elif agent_name == "holmesgpt":
+            agent = HolmesGPTAdapter()
         else:
             raise ValueError(
-                f"Unknown agent {agent_name!r}; available agents: dummy, control, agent-g, agent-j, agent-j-remediate, agent-j-mcp"
+                f"Unknown agent {agent_name!r}; available agents: dummy, control, agent-g, agent-j, agent-j-remediate, agent-j-mcp, opensre, holmesgpt"
             )
         if agent_name != "agent-j-mcp":
             diagnosis, raw = agent.run(scenario)
@@ -106,6 +115,32 @@ def run(
                 "max_steps": int(scenario.budgets.get("max_steps", 25)),
                 "invalid_diagnoses": agent.last_run.invalid_diagnoses,
             }
+            result.cost = {
+                "total_tokens": int((agent.last_run.usage or {}).get("total_tokens", 0)),
+                "input_tokens": int((agent.last_run.usage or {}).get("input_tokens", 0)),
+                "output_tokens": int((agent.last_run.usage or {}).get("output_tokens", 0)),
+                "cost_usd": round(float(agent.last_run.cost_usd), 8),
+            }
+        elif isinstance(agent, ControlAgent):
+            result.budgets_used = {"steps": 1}
+            result.cost = {
+                **agent.last_usage,
+                "cost_usd": round(float(agent.last_cost_usd), 8),
+            }
+        elif isinstance(agent, OpenSREAdapter):
+            result.budgets_used = {
+                "steps": agent.last_steps,
+                "max_steps": int(scenario.budgets.get("max_steps", 25)),
+            }
+        elif isinstance(agent, HolmesGPTAdapter):
+            result.budgets_used = {
+                "steps": agent.last_steps,
+                "max_steps": int(scenario.budgets.get("max_steps", 25)),
+                "total_tokens": agent.last_tokens,
+            }
+            result.cost = {"total_tokens": agent.last_tokens, "cost_usd": 0.0}
+        else:
+            result.cost = {"total_tokens": 0, "cost_usd": 0.0}
         prompt_path = ROOT / "prompts" / "evidence-judge.txt"
         judge_prompt = prompt_path.read_text() if prompt_path.exists() else ""
         result.score = score_diagnosis(
@@ -122,10 +157,39 @@ def run(
             result.score.verdict,
             result.score.total,
         )
-        result.status = "completed"
+        elapsed_seconds = time.monotonic() - wall_started
+        time_cap = int(
+            os.getenv("BENCH_TIME_LIMIT_SECONDS")
+            or scenario.budgets.get("time_limit_seconds", 0)
+            or 0
+        )
+        token_cap = int(
+            os.getenv("BENCH_TOKEN_CAP")
+            or scenario.budgets.get("token_budget", 0)
+            or 0
+        )
+        cost_cap = float(
+            os.getenv("BENCH_COST_CAP_USD")
+            or scenario.budgets.get("cost_limit_usd", 0)
+            or 0
+        )
+        total_tokens = int(result.cost.get("total_tokens", 0))
+        cost_usd = float(result.cost.get("cost_usd", 0))
+        exceeded: list[str] = []
+        if time_cap > 0 and elapsed_seconds > time_cap:
+            exceeded.append(f"time_limit_seconds={time_cap}")
+        if token_cap > 0 and total_tokens > token_cap:
+            exceeded.append(f"token_budget={token_cap}")
+        if cost_cap > 0 and cost_usd > cost_cap:
+            exceeded.append(f"cost_limit_usd={cost_cap}")
+        if exceeded:
+            result.status = "budget_exceeded"
+            result.errors.append("Per-run budget exceeded: " + ", ".join(exceeded))
+        else:
+            result.status = "completed"
     except Exception as exc:
         result.errors.append(f"{type(exc).__name__}: {exc}")
-        if isinstance(exc, SymptomTimeoutError):
+        if isinstance(exc, TimeoutError):
             result.status = "timeout"
     finally:
         result.finished_at = datetime.now(timezone.utc)
