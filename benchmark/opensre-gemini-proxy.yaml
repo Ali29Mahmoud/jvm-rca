@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensre-gemini-proxy
+  namespace: opensre
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opensre-gemini-proxy
+  template:
+    metadata:
+      labels:
+        app: opensre-gemini-proxy
+    spec:
+      containers:
+        - name: litellm
+          image: ghcr.io/berriai/litellm:main-latest
+          imagePullPolicy: IfNotPresent
+          args: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
+          ports:
+            - name: litellm
+              containerPort: 4000
+          env:
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: opensre-gemini-proxy
+                  key: GEMINI_API_KEY
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: opensre-gemini-proxy
+                  key: LITELLM_MASTER_KEY
+          volumeMounts:
+            - name: litellm-config
+              mountPath: /etc/litellm
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: litellm
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        - name: cache-strip-proxy
+          image: python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/app/strip_cache_proxy.py"]
+          ports:
+            - name: anthropic-api
+              containerPort: 4004
+          env:
+            - name: LITELLM_UPSTREAM
+              value: http://127.0.0.1:4000
+            - name: PROXY_PORT
+              value: "4004"
+            - name: PROXY_HOST
+              value: 0.0.0.0
+          volumeMounts:
+            - name: cache-strip-script
+              mountPath: /app/strip_cache_proxy.py
+              subPath: strip_cache_proxy.py
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: anthropic-api
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: litellm-config
+          configMap:
+            name: opensre-gemini-config
+        - name: cache-strip-script
+          configMap:
+            name: opensre-cache-strip-proxy
+            items:
+              - key: strip_cache_proxy.py
+                path: strip_cache_proxy.py
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensre-gemini-proxy
+  namespace: opensre
+spec:
+  selector:
+    app: opensre-gemini-proxy
+  ports:
+    - name: anthropic-api
+      port: 4004
+      targetPort: anthropic-api
+      protocol: TCP

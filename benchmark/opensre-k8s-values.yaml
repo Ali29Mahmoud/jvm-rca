@@ -1,0 +1,33 @@
+global:
+  imagePullPolicy: IfNotPresent
+
+ingress:
+  enabled: false
+
+services:
+  agent:
+    k8sRbac:
+      create: true
+      scope: namespaces
+      namespaces:
+        - eventuate-tram-examples-customers-and-orders
+    extraEnv:
+      - name: ANTHROPIC_BASE_URL
+        value: http://opensre-gemini-proxy.opensre.svc.cluster.local:4004
+      - name: ANTHROPIC_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: opensre-gemini-proxy
+            key: LITELLM_MASTER_KEY
+      - name: PROMETHEUS_URL
+        value: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+      - name: LOKI_URL
+        value: http://loki.monitoring.svc.cluster.local:3100
+      - name: JAEGER_URL
+        value: http://tempo.eventuate-tram-examples-customers-and-orders.svc.cluster.local:3200
+      - name: CLAUDE_CODE_MAX_OUTPUT_TOKENS
+        value: "4096"
+      - name: ENABLED_SKILLS
+        value: infrastructure-kubernetes,metrics-analysis,observability-loki,observability-jaeger,investigate
+  webUi:
+    enabled: false

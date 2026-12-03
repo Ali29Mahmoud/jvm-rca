@@ -1,0 +1,11 @@
+model_list:
+  - model_name: "*"
+    litellm_params:
+      model: gemini/gemini-3.1-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+      max_tokens: 4096
+
+litellm_settings:
+  drop_params: true
+  num_retries: 3
+  request_timeout: 300
