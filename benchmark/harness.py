@@ -197,6 +197,37 @@ def run(
     return result
 
 
+DEV_SCENARIO_IDS = [f"S{i:02d}" for i in range(1, 10)]
+
+
+def run_dev_matrix(
+    agent_name: str,
+    *,
+    repeats: int = 3,
+    scenario_ids: list[str] | None = None,
+    results_dir: Path = DEFAULT_RESULTS,
+    real_reset: bool = False,
+    check_symptom: bool = False,
+) -> list[RunResult]:
+    """Run the fixed dev scenario matrix, with Agent-G left unchanged."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    ids = scenario_ids or DEV_SCENARIO_IDS
+    results: list[RunResult] = []
+    for scenario_id in ids:
+        for _ in range(repeats):
+            results.append(
+                run(
+                    scenario_id,
+                    agent_name,
+                    results_dir,
+                    real_reset=real_reset,
+                    check_symptom=check_symptom,
+                )
+            )
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bench", description="Run incident-agent benchmark scenarios")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -212,7 +243,26 @@ def main(argv: list[str] | None = None) -> int:
         default=os.getenv("BENCH_HIDE_RAW", "").lower() in ("1", "true", "yes"),
         help="hide raw_agent_output from the printed JSON output",
     )
+    matrix_parser = subparsers.add_parser("matrix", help="run the dev scenario matrix repeatedly")
+    matrix_parser.add_argument("--agent", required=True)
+    matrix_parser.add_argument("--repeats", type=int, default=3)
+    matrix_parser.add_argument("--scenarios", nargs="+")
+    matrix_parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS)
+    matrix_parser.add_argument("--real-reset", action="store_true")
+    matrix_parser.add_argument("--check-symptom", action="store_true")
+    matrix_parser.add_argument("--hide-raw", action="store_true", default=os.getenv("BENCH_HIDE_RAW", "").lower() in ("1", "true", "yes"))
     args = parser.parse_args(argv)
+    if args.command == "matrix":
+        results = run_dev_matrix(
+            args.agent,
+            repeats=args.repeats,
+            scenario_ids=args.scenarios,
+            results_dir=args.results_dir,
+            real_reset=args.real_reset,
+            check_symptom=args.check_symptom,
+        )
+        print(json.dumps([result.model_dump(mode="json", exclude={"raw_agent_output"} if args.hide_raw else None) for result in results], indent=2))
+        return 0 if all(result.status == "completed" for result in results) else 1
     result = run(
         args.scenario,
         args.agent,
