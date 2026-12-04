@@ -13,23 +13,7 @@ NS="eventuate-tram-examples-customers-and-orders"
 KAFKA_BIN="/usr/local/kafka_2.13-3.2.3/bin"
 BROKER="kafka:29092"
 
-restore_services_on_failure() {
-  local exit_code=$?
-  trap - EXIT
-  if (( exit_code != 0 )); then
-    echo "Reset failed; restoring application replicas before exit." >&2
-    kubectl scale deploy/cdc-service deploy/customer-service deploy/order-service deploy/order-history-service \
-      -n "$NS" --replicas=1 || echo "Warning: failed to restore application replicas." >&2
-    for deployment in cdc-service customer-service order-service order-history-service; do
-      kubectl rollout status "deploy/$deployment" -n "$NS" --timeout=120s \
-        || echo "Warning: $deployment is not Ready after reset failure." >&2
-    done
-  fi
-  exit "$exit_code"
-}
-trap restore_services_on_failure EXIT
-
-echo "=== [1/7] Scaling down producer and consumer services ==="
+echo "=== [1/6] Scaling down producer and consumer services ==="
 kubectl scale deploy/customer-service deploy/order-service deploy/order-history-service deploy/cdc-service \
   -n "$NS" --replicas=0
 
@@ -39,38 +23,35 @@ kubectl wait --for=delete pod -l svc=order-service -n "$NS" --timeout=60s || tru
 kubectl wait --for=delete pod -l svc=order-history-service -n "$NS" --timeout=60s || true
 kubectl wait --for=delete pod -l svc=cdc-service -n "$NS" --timeout=60s || true
 
-echo "=== [2/7] Resetting PostgreSQL database & pg_stat_statements ==="
+echo "=== [2/6] Resetting PostgreSQL database & pg_stat_statements ==="
 PG_POD=$(kubectl get pod -n "$NS" -l role=postgres -o jsonpath='{.items[0].metadata.name}')
 
 kubectl exec -n "$NS" "$PG_POD" -- psql -U eventuate -d eventuate -v ON_ERROR_STOP=1 -c "
-TRUNCATE TABLE
-  eventuate.cdc_monitoring,
+TRUNCATE TABLE 
+  eventuate.orders,
   eventuate.customer_credit_reservations,
   eventuate.customer,
   eventuate.message,
-  eventuate.offset_store,
-  eventuate.orders,
   eventuate.received_messages
 CASCADE;
 "
 echo "✓ Postgres tables truncated (schema & flyway history preserved)"
 
 # Ensure extension is created and reset statement metrics
-if ! kubectl exec -n "$NS" "$PG_POD" -- psql -U eventuate -d eventuate -v ON_ERROR_STOP=1 \
-  -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;" >/dev/null 2>&1; then
-  echo "Warning: pg_stat_statements extension could not be created; continuing without optional metrics reset." >&2
-elif ! kubectl exec -n "$NS" "$PG_POD" -- psql -U eventuate -d eventuate -v ON_ERROR_STOP=1 \
-  -c "SELECT pg_stat_statements_reset();" >/dev/null 2>&1; then
-  echo "Warning: pg_stat_statements_reset failed; continuing without optional metrics reset." >&2
-fi
+kubectl exec -n "$NS" "$PG_POD" -- psql -U eventuate -d eventuate -v ON_ERROR_STOP=1 -c "
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+SELECT pg_stat_statements_reset();
+"
+echo "✓ pg_stat_statements reset"
 
-echo "=== [3/7] Cleaning MongoDB CQRS views ==="
+echo "=== [3/6] Cleaning MongoDB CQRS views ==="
 MONGO_POD=$(kubectl get pod -n "$NS" -l role=mongodb -o jsonpath='{.items[0].metadata.name}')
 kubectl exec -n "$NS" "$MONGO_POD" -- mongosh customers_and_orders --quiet --eval "
 db.customerView.deleteMany({});
 "
+echo "✓ MongoDB customerView collection cleaned"
 
-echo "=== [4/7] Clearing fault flags and Chaos Mesh experiments ==="
+echo "=== [4/6] Clearing fault flags and Chaos Mesh experiments ==="
 # Chaos experiments are benchmark fault flags. Delete only resources in the
 # application namespace; ignore missing CRDs/resources so reset is repeatable.
 for resource in podchaos networkchaos stresschaos iochaos timechaos kernelchaos dnschaos httpchaos; do

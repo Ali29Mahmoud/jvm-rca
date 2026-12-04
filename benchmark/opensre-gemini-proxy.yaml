@@ -22,12 +22,6 @@ spec:
             - name: litellm
               containerPort: 4000
           env:
-            - name: HTTPS_PROXY
-              value: http://172.18.0.1:18401
-            - name: NO_PROXY
-              value: localhost,127.0.0.1,.svc,.cluster.local
-            - name: LITELLM_LOCAL_MODEL_COST_MAP
-              value: "true"
             - name: GEMINI_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -51,10 +45,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 512Mi
+              memory: 256Mi
             limits:
               cpu: "1"
-              memory: 2Gi
+              memory: 1Gi
         - name: cache-strip-proxy
           image: python:3.12-slim
           imagePullPolicy: IfNotPresent

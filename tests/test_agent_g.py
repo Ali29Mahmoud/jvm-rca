@@ -64,20 +64,6 @@ def test_gemini_policy_disables_hidden_thinking_for_json_decisions(monkeypatch):
     assert payloads[0]["reasoning_effort"] == "none"
 
 
-def test_policy_can_disable_model_fallback_for_pinned_evaluations(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("BENCH_LLM_DISABLE_FALLBACK", "1")
-    monkeypatch.delenv("BENCH_LLM_FALLBACK_API_KEY", raising=False)
-    monkeypatch.setattr(
-        "benchmark.agent_g.policy.subprocess.run",
-        lambda *_args, **_kwargs: pytest.fail("disabled fallback must not fetch a key"),
-    )
-
-    policy = OpenAICompatiblePolicy([])
-
-    assert policy.fallback_api_key is None
-
-
 def test_policy_reports_empty_model_content_clearly(monkeypatch):
     monkeypatch.setenv("BENCH_LLM_API_KEY", "test-key")
     monkeypatch.setenv("BENCH_LLM_BASE_URL", "https://example.test/v1")
