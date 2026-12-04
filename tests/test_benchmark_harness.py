@@ -4,6 +4,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
+import benchmark.cluster as cluster
 from benchmark.harness import (
     ControlAgent,
     Diagnosis,
@@ -30,6 +31,19 @@ def test_malformed_scenario_yaml_is_rejected(tmp_path):
     malformed.write_text("id: broken\nname: Broken\nunknown_field: true\n")
     with pytest.raises(ValueError):
         Scenario.from_yaml(malformed)
+
+
+def test_real_reset_uses_existing_reset_script(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cluster.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(cluster, "wait_for_baseline", lambda *_args, **_kwargs: None)
+
+    cluster.reset(Scenario.from_yaml(find_scenario("S01")), real=True)
+
+    assert calls == [[
+        "bash",
+        str(Path(__file__).resolve().parents[1] / "scripts" / "reset-environment.sh"),
+    ]]
 
 
 def test_s01_dummy_run_persists_json_and_duckdb(tmp_path):

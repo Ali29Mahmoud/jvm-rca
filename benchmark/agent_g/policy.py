@@ -70,10 +70,19 @@ class OpenAICompatiblePolicy:
             self.reasoning_effort = "none"
 
         # Fallback configuration (e.g. OpenRouter if Gemini fails)
-        self.fallback_api_key = os.getenv("BENCH_LLM_FALLBACK_API_KEY")
+        disable_fallback = os.getenv("BENCH_LLM_DISABLE_FALLBACK", "").lower() in {
+            "1", "true", "yes",
+        }
+        self.fallback_api_key = (
+            None if disable_fallback else os.getenv("BENCH_LLM_FALLBACK_API_KEY")
+        )
         self.fallback_base_url = os.getenv("BENCH_LLM_FALLBACK_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         self.fallback_model = os.getenv("BENCH_LLM_FALLBACK_MODEL", "google/gemini-2.5-flash")
-        if not self.fallback_api_key and "generativelanguage.googleapis.com" in self.base_url:
+        if (
+            not disable_fallback
+            and not self.fallback_api_key
+            and "generativelanguage.googleapis.com" in self.base_url
+        ):
             try:
                 out = subprocess.run(
                     ["kubectl", "-n", "eventuate-tram-examples-customers-and-orders", "get", "secret", "openrouter-key", "-o", "jsonpath={.data.OPENROUTER_API_KEY}"],

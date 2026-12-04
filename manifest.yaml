@@ -2,22 +2,31 @@ schema_version: 1
 run:
   name: day20-final
   smoke_scenario: S07
-  smoke_model: gemini-3.1-flash-lite
-  final_model: gemini-3.8-flash
   repeats: 3
-  git_revision: bdfc7ca17946eddba4f8879b2d4f13546088745c
+
+models:
+  smoke:
+    provider: Google AI Studio
+    model_id: gemini-3.1-flash-lite
+  final:
+    provider: Google AI Studio
+    model_id: gemini-3.8-flash
+  opensre_smoke:
+    litellm_model_id: gemini/gemini-3.1-flash-lite
+  opensre_final:
+    litellm_model_id: gemini/gemini-3.8-flash
 
 agents:
   - name: control
-    version: day20-control-bdfc7ca
+    version: day20-control-v1
   - name: agent-g
-    version: day20-agent-g-bdfc7ca
+    version: day20-agent-g-v1
   - name: agent-j
-    version: day20-agent-j-bdfc7ca
+    version: day20-agent-j-v1
   - name: opensre
-    version: day20-opensre-bdfc7ca
+    version: day20-opensre-v1
   - name: holmesgpt
-    version: day20-holmesgpt-bdfc7ca
+    version: day20-holmesgpt-v1
 
 test_scenarios:
   - id: S07
@@ -40,4 +49,73 @@ test_scenarios:
     sha256: 375659d29ca966ea892d29ebf40f714d3d68b7cb48192e8805ac88b568284c5d
 
 images:
-  benchmark_runner: jvm-rca/benchmark:bdfc7ca17946eddba4f8879b2d4f13546088745c
+  benchmark_host:
+    python: "3.12.3"
+    platform: "linux"
+  agents:
+    holmesgpt:
+      reference: robustadev/holmes:0.46.0
+      image_id: docker.io/robustadev/holmes@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e
+    opensre:
+      reference: swapnildahiphale/opensre-sre-agent:v1.2.8
+      image_id: sha256:56f3593599d8baf13575690c05a6dfc293742a433da7992bb3bdcd291fb863e7
+    opensre_config_service:
+      reference: swapnildahiphale/opensre-config-service:v1.2.8
+      image_id: sha256:1e208947cc00adbc5323fbb1dcb881d745360d58d571803788f94206a802c1d2
+    litellm_proxy:
+      reference: ghcr.io/berriai/litellm:main-latest
+      image_id: sha256:02ae10966a4d2dd4c2242d358e0223378e1c45b3bd095e850db935809abd1383
+    cache_strip_proxy:
+      reference: python:3.12-slim
+      image_id: sha256:d497f3e5689c500c07dd6c13dee73cd21ed4da604e09ecd99059843c09ab8cd6
+  benchmark_environment:
+    api_gateway:
+      reference: eventuateexamples/eventuate-tram-examples-customers-and-orders-api-gateway-service:latest
+      image_id: sha256:dfe637b9e98525adebce1fdf4d7579f8d69e3fb44911419e97c4b4e3c382b76f
+    cdc:
+      reference: eventuateio/eventuate-cdc-service:0.20.0.RELEASE
+      image_id: sha256:a1e580fd4cc7b64956b7f6742b35887bed4180016f355d4390c36e370647fddf
+    customer_service:
+      reference: eventuateexamples/eventuate-tram-examples-customers-and-orders-customer-service:latest
+      image_id: sha256:d2e93a0dafcd9b45feb96df119315c598c52a8a31233bd7a9572b152c023ef37
+    kafka:
+      reference: eventuateio/eventuate-kafka:0.20.0.RELEASE
+      image_id: sha256:098ac8c09b26db91fff4d88521492151a015aa44dfbd1dab4378a42b21ae4ef9
+    mongodb:
+      reference: mongo:5.0.6
+      image_id: sha256:532c84506200a31efb611a16c81180d360ffc6301cc7e0220adb53e91eb6bb0b
+    order_history_service:
+      reference: eventuateexamples/eventuate-tram-examples-customers-and-orders-order-history-service:latest
+      image_id: sha256:e2d22ec93dc7929bc2330b911c7ea8fba8ca0f80f66e6fd0cc617b3898a14e71
+    order_service:
+      reference: eventuateexamples/eventuate-tram-examples-customers-and-orders-order-service:latest
+      image_id: sha256:be08f87ee0165bed81645c411b988ab86d2b32849212e06584eeeb76aa8f8c11
+    postgres:
+      reference: eventuateio/eventuate-postgres:0.22.0.RELEASE
+      image_id: sha256:db85f2cfeae13388c5eb1402659f59e492b8d3004423f362f24f34e0a11eb915
+    tempo:
+      reference: grafana/tempo:2.7.1
+      image_id: sha256:f14c8099799d64e949477be284d7cc80b911147481475c32382b34d8698e4307
+    zookeeper:
+      reference: eventuateio/eventuate-zookeeper:0.22.0.RELEASE
+      image_id: sha256:664f974d225c9cc66ebb6aca0087a1d36815ef6bf96731f60fd59a56fcf96047
+  monitoring:
+    loki:
+      reference: grafana/loki:2.9.3
+      image_id: sha256:6a8de175ce0da6b0a8b9600ed4a14efb9c86bb522261006ff5948ce91f4b1524
+    prometheus:
+      reference: quay.io/prometheus/prometheus:v3.16.0-distroless
+      image_id: quay.io/prometheus/prometheus@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba
+  chaos_mesh:
+    controller:
+      reference: ghcr.io/chaos-mesh/chaos-mesh:v2.8.8
+      image_id: ghcr.io/chaos-mesh/chaos-mesh@sha256:8d0cbda45236a51f8c1b572dd9abce990a086f3267ecd767a55b93ea57eb1595
+    daemon:
+      reference: ghcr.io/chaos-mesh/chaos-daemon:v2.8.8
+      image_id: ghcr.io/chaos-mesh/chaos-daemon@sha256:adbc4fb417ff425a449e904de582acaf72a7add0b465ee1e0545f9be94564443
+    dashboard:
+      reference: ghcr.io/chaos-mesh/chaos-dashboard:v2.8.8
+      image_id: ghcr.io/chaos-mesh/chaos-dashboard@sha256:c03c58c8d5223caab9bb3abea93eaebd8dea1d65b35646f40be0651b31ce4ab9
+    dns_server:
+      reference: ghcr.io/chaos-mesh/chaos-coredns:v0.2.8
+      image_id: ghcr.io/chaos-mesh/chaos-coredns@sha256:38bfdf5e37749a097873d226351013c34ba74174a8ddcfbe2871ec952af2d7b3

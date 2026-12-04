@@ -166,7 +166,7 @@ def reset(scenario: Scenario, *, real: bool = False, query_fn=query_prometheus) 
     """Restore the clean application baseline when explicitly enabled."""
     if not real:
         return
-    reset_script = ROOT.parent / "scripts" / "reset-dev-env.sh"
+    reset_script = ROOT.parent / "scripts" / "reset-environment.sh"
     if reset_script.is_file():
         subprocess.run(["bash", str(reset_script)], check=True, text=True, capture_output=True)
     wait_for_baseline(scenario, query_fn=query_fn)
