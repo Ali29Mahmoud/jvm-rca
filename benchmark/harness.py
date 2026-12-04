@@ -199,6 +199,66 @@ def run(
 
 DEV_SCENARIO_IDS = [f"S{i:02d}" for i in range(1, 10)]
 
+# Frozen holdout set: these scenarios must not be used while developing prompts.
+TEST_SCENARIO_IDS = ["S07", "S10", "S11", "S13", "S14", "S15"]
+
+# The five agents from the adapter comparison in Day 18.
+TEST_AGENT_NAMES = ["control", "agent-g", "agent-j", "opensre", "holmesgpt"]
+FINAL_TEST_SCENARIO_IDS = TEST_SCENARIO_IDS
+FINAL_TEST_AGENT_NAMES = TEST_AGENT_NAMES
+
+
+def run_test_matrix(
+    *,
+    repeats: int = 3,
+    scenario_ids: list[str] | None = None,
+    agent_names: list[str] | None = None,
+    results_dir: Path = DEFAULT_RESULTS,
+    real_reset: bool = False,
+    check_symptom: bool = False,
+) -> list[RunResult]:
+    """Run the frozen test matrix for every benchmark agent."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    ids = scenario_ids or TEST_SCENARIO_IDS
+    agents = agent_names or TEST_AGENT_NAMES
+    results: list[RunResult] = []
+    for scenario_id in ids:
+        for agent_name in agents:
+            for _ in range(repeats):
+                results.append(
+                    run(
+                        scenario_id,
+                        agent_name,
+                        results_dir,
+                        real_reset=real_reset,
+                        check_symptom=check_symptom,
+                    )
+                )
+    return results
+
+
+def run_smoke_matrix(
+    *,
+    scenario_id: str = "S07",
+    agent_names: list[str] | None = None,
+    results_dir: Path = DEFAULT_RESULTS,
+    real_reset: bool = False,
+    check_symptom: bool = False,
+) -> list[RunResult]:
+    """Run one holdout smoke check per agent with cheap-model configuration."""
+    agents = agent_names or TEST_AGENT_NAMES
+    return [
+        run(
+            scenario_id,
+            agent_name,
+            results_dir,
+            real_reset=real_reset,
+            check_symptom=check_symptom,
+        )
+        for agent_name in agents
+    ]
+
 
 def run_dev_matrix(
     agent_name: str,
@@ -251,12 +311,48 @@ def main(argv: list[str] | None = None) -> int:
     matrix_parser.add_argument("--real-reset", action="store_true")
     matrix_parser.add_argument("--check-symptom", action="store_true")
     matrix_parser.add_argument("--hide-raw", action="store_true", default=os.getenv("BENCH_HIDE_RAW", "").lower() in ("1", "true", "yes"))
+    test_parser = subparsers.add_parser("test-matrix", help="run the frozen 6-scenario, 5-agent test matrix")
+    test_parser.add_argument("--repeats", type=int, default=3)
+    test_parser.add_argument("--scenarios", nargs="+")
+    test_parser.add_argument("--agents", nargs="+")
+    test_parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS)
+    test_parser.add_argument("--real-reset", action="store_true")
+    test_parser.add_argument("--check-symptom", action="store_true")
+    test_parser.add_argument("--hide-raw", action="store_true", default=os.getenv("BENCH_HIDE_RAW", "").lower() in ("1", "true", "yes"))
+    smoke_parser = subparsers.add_parser("smoke-matrix", help="run one cheap-model smoke check per agent")
+    smoke_parser.add_argument("--scenario", default="S07")
+    smoke_parser.add_argument("--agents", nargs="+")
+    smoke_parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS)
+    smoke_parser.add_argument("--real-reset", action="store_true")
+    smoke_parser.add_argument("--check-symptom", action="store_true")
+    smoke_parser.add_argument("--hide-raw", action="store_true", default=os.getenv("BENCH_HIDE_RAW", "").lower() in ("1", "true", "yes"))
     args = parser.parse_args(argv)
     if args.command == "matrix":
         results = run_dev_matrix(
             args.agent,
             repeats=args.repeats,
             scenario_ids=args.scenarios,
+            results_dir=args.results_dir,
+            real_reset=args.real_reset,
+            check_symptom=args.check_symptom,
+        )
+        print(json.dumps([result.model_dump(mode="json", exclude={"raw_agent_output"} if args.hide_raw else None) for result in results], indent=2))
+        return 0 if all(result.status == "completed" for result in results) else 1
+    if args.command == "test-matrix":
+        results = run_test_matrix(
+            repeats=args.repeats,
+            scenario_ids=args.scenarios,
+            agent_names=args.agents,
+            results_dir=args.results_dir,
+            real_reset=args.real_reset,
+            check_symptom=args.check_symptom,
+        )
+        print(json.dumps([result.model_dump(mode="json", exclude={"raw_agent_output"} if args.hide_raw else None) for result in results], indent=2))
+        return 0 if all(result.status == "completed" for result in results) else 1
+    if args.command == "smoke-matrix":
+        results = run_smoke_matrix(
+            scenario_id=args.scenario,
+            agent_names=args.agents,
             results_dir=args.results_dir,
             real_reset=args.real_reset,
             check_symptom=args.check_symptom,

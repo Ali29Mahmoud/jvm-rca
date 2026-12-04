@@ -22,3 +22,22 @@ python3 -m benchmark.harness run --scenario S01 --agent control
 
 The call is not made by tests. Tests inject a fixed response and verify the
 single-request, no-tools contract.
+
+## Day 20 final evaluation
+
+The pinned run manifest is `manifest.yaml` at the repository root. It defines
+the six-scenario frozen holdout set, five benchmark agents, three repeats,
+scenario specification hashes, model IDs, and runner image.
+
+Run one cheap-model smoke check per agent:
+
+```bash
+BENCH_LLM_MODEL=gemini-3.1-flash-lite \
+  python3 -m benchmark.harness smoke-matrix --scenario S07
+```
+
+Start the frozen test matrix after all five smoke checks pass:
+
+```bash
+python3 -m benchmark.harness test-matrix --repeats 3
+```
